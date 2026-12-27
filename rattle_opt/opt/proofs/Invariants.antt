@@ -1,0 +1,42 @@
+-- SPDX-License-Identifier: BSD-3-Clause
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.matx_opt.crate.given use f32_to_bf16_slice_opt-given, f32_to_fp16_slice_opt-given
+from Rattle.matx_opt.specs use f32_to_bf16_spec, f32_to_fp16_spec
+from RattleGenerated.Prelude use length, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+from native.List use get_or
+
+abbrev pub f32_to_bf16_slice_opt {𝓁} : f32_to_bf16_slice_opt-given {𝓁, _}
+f32_to_bf16_slice_opt = record {
+  vec_bf16 = λ now.
+    (now.i ≤ length now.src.now)
+    × (length now.dst.old ≡ length now.args.dst.old)
+    × ((j : ℕ) → j < now.i → get_or now.dst.old j 0 ≡ f32_to_bf16_spec (get_or now.src.now j 0));
+  vec_bf16-measure = λ now. length now.src - now.i;
+  tail_bf16 = λ now.
+    (now.i ≤ length now.src.now)
+    × (length now.dst.old ≡ length now.args.dst.old)
+    × ((j : ℕ) → j < now.i → get_or now.dst.old j 0 ≡ f32_to_bf16_spec (get_or now.src.now j 0));
+  tail_bf16-measure = λ now. length now.src - now.i;
+}
+
+abbrev pub f32_to_fp16_slice_opt {𝓁} : f32_to_fp16_slice_opt-given {𝓁, _}
+f32_to_fp16_slice_opt = record {
+  vec_fp16 = λ now.
+    (now.i ≤ length now.src.now)
+    × (length now.dst.old ≡ length now.args.dst.old)
+    × ((j : ℕ) → j < now.i → get_or now.dst.old j 0 ≡ f32_to_fp16_spec (get_or now.src.now j 0));
+  vec_fp16-measure = λ now. length now.src - now.i;
+  scalar8 = λ now.
+    (now.k ≤ 8)
+    × (now.i + 8 ≤ length now.src.now)
+    × (length now.dst.old ≡ length now.args.dst.old)
+    × ((j : ℕ) → j < now.i + now.k → get_or now.dst.old j 0 ≡ f32_to_fp16_spec (get_or now.src.now j 0));
+  scalar8-measure = λ now. 8 - now.k;
+  tail_fp16 = λ now.
+    (now.i ≤ length now.src.now)
+    × (length now.dst.old ≡ length now.args.dst.old)
+    × ((j : ℕ) → j < now.i → get_or now.dst.old j 0 ≡ f32_to_fp16_spec (get_or now.src.now j 0));
+  tail_fp16-measure = λ now. length now.src - now.i;
+}

@@ -1,0 +1,230 @@
+-- SPDX-License-Identifier: BSD-3-Clause
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements, with_powers
+from RattleGenerated.Prelude use
+    Bool, List, Some, bit_and, bit_or, cond, eqb, false, inl, inr, leb, length, ltb, not, refl, true,
+    ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌, ◌||◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
+from native.List use elements, get_elem?, get_elem?-eq-get_or, get_or, get_or-set-ne, get_or-set_same, length-set, lengths, set
+from std.Path use ◌∙◌
+from Rattle.dsp_core.specs.Lemmas.FftAlgebra use bit_and_1_eq_mod_2
+from Rattle.matx_base.specs.Lemmas use
+    bit_or_8388608, bit_or_sign16, f32_abs_eq_mod, f32_mant_eq_mod, f32_sign16_eq, rne_div_exact,
+    subnormal_rounded_le_1024, subnormal_shift_bounds
+from Rattle.matx_base.crate.needs use
+    f32_to_bf16_slice_base-bf16-preserved-goal,
+    f32_to_fp16_slice_base-fp16-preserved-goal,
+    float_bits_to_bf16_base-cast-result-goal,
+    float_bits_to_bf16_base-overflow_add-result-goal,
+    float_bits_to_bf16_base-returns-clause-inf_preserved-goal,
+    float_bits_to_bf16_base-returns-clause-rne_exact-goal,
+    float_bits_to_bf16_base-returns-clause-sign_preserved-goal,
+    float_bits_to_fp16_base-cast-result-2-goal,
+    float_bits_to_fp16_base-overflow_add-result-2-goal,
+    float_bits_to_fp16_base-returns-clause-sign_preserved-goal,
+    float_bits_to_fp16_base-returns-clause-subnormal_rne_exact-goal,
+    float_bits_to_fp16_base-returns-then-abs_bits-ge1199566848-clause-inf_preserved-goal,
+    float_bits_to_fp16_base-returns-then-abs_bits-ge1199566848-clause-sign_preserved-goal,
+    float_bits_to_fp16_base-returns-then-abs_bits-ge947912704-clause-normal_rne_exact-goal,
+    float_bits_to_fp16_base-returns-then-abs_bits-ge947912704-clause-sign_preserved-goal,
+    float_bits_to_fp16_base-returns-then-abs_bits-le855638016-clause-sign_preserved-goal,
+    float_bits_to_fp16_base-returns-then-abs_bits-le855638016-clause-zero_preserved-goal
+
+pub ruleset default_tactic = (auto, with_elements, with_powers)
+
+pub float_bits_to_bf16_base-overflow_add-result {𝓁} : float_bits_to_bf16_base-overflow_add-result-goal {𝓁}
+float_bits_to_bf16_base-overflow_add-result known =
+    let h_abs = f32_abs_eq_mod known.args.bits in
+    let h_b1 = bit_and_1_eq_mod_2 (known.args.bits / 65536) in
+    grind only (known.ranges.bits, known.abs_bits.is, known.if-abs_bits-gt2139095040.is,
+                known.rounding_bias.is, h_abs, h_b1)
+
+pub float_bits_to_bf16_base-cast-result {𝓁} : float_bits_to_bf16_base-cast-result-goal {𝓁}
+float_bits_to_bf16_base-cast-result known =
+    let h_abs = f32_abs_eq_mod known.args.bits in
+    let h_b1 = bit_and_1_eq_mod_2 (known.args.bits / 65536) in
+    grind only (known.ranges.bits, known.abs_bits.is, known.if-abs_bits-gt2139095040.is,
+                known.rounding_bias.is, h_abs, h_b1)
+
+pub float_bits_to_bf16_base-returns-clause-sign_preserved {𝓁} : float_bits_to_bf16_base-returns-clause-sign_preserved-goal {𝓁}
+float_bits_to_bf16_base-returns-clause-sign_preserved known _ =
+    let h_abs = f32_abs_eq_mod known.args.bits in
+    let h_b1 = bit_and_1_eq_mod_2 (known.args.bits / 65536) in
+    grind only (known.ranges.bits, known.abs_bits.is, known.if-abs_bits-gt2139095040.is,
+                known.rounding_bias.is, h_abs, h_b1)
+
+pub float_bits_to_bf16_base-returns-clause-inf_preserved {𝓁} : float_bits_to_bf16_base-returns-clause-inf_preserved-goal {𝓁}
+float_bits_to_bf16_base-returns-clause-inf_preserved known hinf =
+    let h_abs = f32_abs_eq_mod known.args.bits in
+    let h_b1 = bit_and_1_eq_mod_2 (known.args.bits / 65536) in
+    grind only (known.ranges.bits, known.rounding_bias.is, hinf, h_abs, h_b1)
+
+pub float_bits_to_bf16_base-returns-clause-rne_exact {𝓁} : float_bits_to_bf16_base-returns-clause-rne_exact-goal {𝓁}
+float_bits_to_bf16_base-returns-clause-rne_exact known hfin =
+    let h_abs = f32_abs_eq_mod known.args.bits in
+    let h_b1 = bit_and_1_eq_mod_2 (known.args.bits / 65536) in
+    let h_rne = rne_div_exact 32768 (known.args.bits % 2147483648) omega in
+    grind only (known.ranges.bits, known.rounding_bias.is, hfin, h_abs, h_b1, h_rne)
+
+pub float_bits_to_fp16_base-returns-then-abs_bits-ge1199566848-clause-sign_preserved {𝓁} :
+    float_bits_to_fp16_base-returns-then-abs_bits-ge1199566848-clause-sign_preserved-goal {𝓁}
+float_bits_to_fp16_base-returns-then-abs_bits-ge1199566848-clause-sign_preserved known _ =
+    let hs = f32_sign16_eq known.args.bits known.ranges.bits in
+    let hor = bit_or_sign16 (known.args.bits / 2147483648) 31744 (omega known.ranges.bits) omega in
+    grind only (known.ranges.bits, known.sign.is, hs, hor)
+
+pub float_bits_to_fp16_base-returns-then-abs_bits-ge1199566848-clause-inf_preserved {𝓁} :
+    float_bits_to_fp16_base-returns-then-abs_bits-ge1199566848-clause-inf_preserved-goal {𝓁}
+float_bits_to_fp16_base-returns-then-abs_bits-ge1199566848-clause-inf_preserved known _ =
+    let hs = f32_sign16_eq known.args.bits known.ranges.bits in
+    let hor = bit_or_sign16 (known.args.bits / 2147483648) 31744 (omega known.ranges.bits) omega in
+    grind only (known.ranges.bits, known.sign.is, hs, hor)
+
+pub float_bits_to_fp16_base-returns-then-abs_bits-ge947912704-clause-sign_preserved {𝓁} :
+    float_bits_to_fp16_base-returns-then-abs_bits-ge947912704-clause-sign_preserved-goal {𝓁}
+float_bits_to_fp16_base-returns-then-abs_bits-ge947912704-clause-sign_preserved known _ =
+    let hs = f32_sign16_eq known.args.bits known.ranges.bits in
+    let hb1 = bit_and_1_eq_mod_2 (known.u.result / 8192) in
+    let hm_lt : (known.u.result + known.round_bias.result) / 8192 < 32768 =
+        grind only (known.if-abs_bits-ge1199566848.is, known.if-abs_bits-ge947912704.is,
+                    known.u.is, known.round_bias.is, hb1) in
+    let hor = bit_or_sign16 (known.args.bits / 2147483648) ((known.u.result + known.round_bias.result) / 8192)
+                            (omega known.ranges.bits) hm_lt in
+    grind only (known.ranges.bits, known.sign.is, hs, hor, hm_lt)
+
+pub float_bits_to_fp16_base-returns-then-abs_bits-ge947912704-clause-normal_rne_exact {𝓁} :
+    float_bits_to_fp16_base-returns-then-abs_bits-ge947912704-clause-normal_rne_exact-goal {𝓁}
+float_bits_to_fp16_base-returns-then-abs_bits-ge947912704-clause-normal_rne_exact known _ =
+    let h_abs = f32_abs_eq_mod known.args.bits in
+    let hs = f32_sign16_eq known.args.bits known.ranges.bits in
+    let hb1 = bit_and_1_eq_mod_2 (known.u.result / 8192) in
+    let hm_lt : (known.u.result + known.round_bias.result) / 8192 < 32768 =
+        grind only (known.if-abs_bits-ge1199566848.is, known.if-abs_bits-ge947912704.is,
+                    known.u.is, known.round_bias.is, hb1) in
+    let hor = bit_or_sign16 (known.args.bits / 2147483648) ((known.u.result + known.round_bias.result) / 8192)
+                            (omega known.ranges.bits) hm_lt in
+    let h_rne = rne_div_exact 4096 known.u.result omega in
+    grind only (known.ranges.bits, known.abs_bits.is, known.sign.is, known.u.is,
+                known.round_bias.is, h_abs, hs, hb1, hor, hm_lt, h_rne)
+
+pub float_bits_to_fp16_base-returns-then-abs_bits-le855638016-clause-sign_preserved {𝓁} :
+    float_bits_to_fp16_base-returns-then-abs_bits-le855638016-clause-sign_preserved-goal {𝓁}
+float_bits_to_fp16_base-returns-then-abs_bits-le855638016-clause-sign_preserved known _ =
+    let hs = f32_sign16_eq known.args.bits known.ranges.bits in
+    grind only (known.ranges.bits, known.sign.is, hs)
+
+pub float_bits_to_fp16_base-returns-then-abs_bits-le855638016-clause-zero_preserved {𝓁} :
+    float_bits_to_fp16_base-returns-then-abs_bits-le855638016-clause-zero_preserved-goal {𝓁}
+float_bits_to_fp16_base-returns-then-abs_bits-le855638016-clause-zero_preserved known _ =
+    let hs = f32_sign16_eq known.args.bits known.ranges.bits in
+    grind only (known.ranges.bits, known.sign.is, hs)
+
+pub float_bits_to_fp16_base-overflow_add-result-2 {𝓁} : float_bits_to_fp16_base-overflow_add-result-2-goal {𝓁}
+float_bits_to_fp16_base-overflow_add-result-2 known =
+    let hm = f32_mant_eq_mod known.abs_bits.result in
+    let hsig = bit_or_8388608 (known.abs_bits.result % 8388608) omega in
+    let sb = subnormal_shift_bounds known.shift.result
+                (omega (known.exp.is, known.shift.is, known.if-abs_bits-ge947912704.is))
+                (omega (known.exp.is, known.shift.is, known.if-abs_bits-le855638016.is)) in
+    let hb1 = bit_and_1_eq_mod_2 (known.sig.result / 2 ^ known.shift.result) in
+    grind only (known.sig.is, known.half.is, known.round_bias.is, hm, hsig, sb.2, hb1)
+
+pub float_bits_to_fp16_base-cast-result-2 {𝓁} : float_bits_to_fp16_base-cast-result-2-goal {𝓁}
+float_bits_to_fp16_base-cast-result-2 known =
+    let hs = f32_sign16_eq known.args.bits known.ranges.bits in
+    let hm = f32_mant_eq_mod known.abs_bits.result in
+    let hsig = bit_or_8388608 (known.abs_bits.result % 8388608) omega in
+    let sb = subnormal_shift_bounds known.shift.result
+                (omega (known.exp.is, known.shift.is, known.if-abs_bits-ge947912704.is))
+                (omega (known.exp.is, known.shift.is, known.if-abs_bits-le855638016.is)) in
+    let hb1 = bit_and_1_eq_mod_2 (known.sig.result / 2 ^ known.shift.result) in
+    let hle = subnormal_rounded_le_1024 known.abs_bits.result known.if-abs_bits-le855638016.is known.if-abs_bits-ge947912704.is in
+    let hhalf : known.half.result ≡ 2 ^ (known.shift.result - 1) =
+        grind only (known.half.is, sb.2) in
+    let hmag_le : (known.sig.result + known.round_bias.result) / 2 ^ known.shift.result ≤ 1024 =
+        grind only (known.exp.is, known.shift.is, known.sig.is, known.round_bias.is, hm, hsig, hhalf, hb1, hle) in
+    let hor = bit_or_sign16 (known.args.bits / 2147483648) ((known.sig.result + known.round_bias.result) / 2 ^ known.shift.result)
+                            (omega known.ranges.bits) (omega hmag_le) in
+    grind only (known.ranges.bits, known.sign.is, hs, hor, hmag_le)
+
+pub float_bits_to_fp16_base-returns-clause-sign_preserved {𝓁} : float_bits_to_fp16_base-returns-clause-sign_preserved-goal {𝓁}
+float_bits_to_fp16_base-returns-clause-sign_preserved known _ =
+    let hs = f32_sign16_eq known.args.bits known.ranges.bits in
+    let hm = f32_mant_eq_mod known.abs_bits.result in
+    let hsig = bit_or_8388608 (known.abs_bits.result % 8388608) omega in
+    let sb = subnormal_shift_bounds known.shift.result
+                (omega (known.exp.is, known.shift.is, known.if-abs_bits-ge947912704.is))
+                (omega (known.exp.is, known.shift.is, known.if-abs_bits-le855638016.is)) in
+    let hb1 = bit_and_1_eq_mod_2 (known.sig.result / 2 ^ known.shift.result) in
+    let hle = subnormal_rounded_le_1024 known.abs_bits.result known.if-abs_bits-le855638016.is known.if-abs_bits-ge947912704.is in
+    let hhalf : known.half.result ≡ 2 ^ (known.shift.result - 1) =
+        grind only (known.half.is, sb.2) in
+    let hmag_le : (known.sig.result + known.round_bias.result) / 2 ^ known.shift.result ≤ 1024 =
+        grind only (known.exp.is, known.shift.is, known.sig.is, known.round_bias.is, hm, hsig, hhalf, hb1, hle) in
+    let hor = bit_or_sign16 (known.args.bits / 2147483648) ((known.sig.result + known.round_bias.result) / 2 ^ known.shift.result)
+                            (omega known.ranges.bits) (omega hmag_le) in
+    grind only (known.ranges.bits, known.sign.is, hs, hor, hmag_le)
+
+pub float_bits_to_fp16_base-returns-clause-subnormal_rne_exact {𝓁} : float_bits_to_fp16_base-returns-clause-subnormal_rne_exact-goal {𝓁}
+float_bits_to_fp16_base-returns-clause-subnormal_rne_exact known _ =
+    let h_abs = f32_abs_eq_mod known.args.bits in
+    let hs = f32_sign16_eq known.args.bits known.ranges.bits in
+    let hm = f32_mant_eq_mod known.abs_bits.result in
+    let hsig = bit_or_8388608 (known.abs_bits.result % 8388608) omega in
+    let sb = subnormal_shift_bounds known.shift.result
+                (omega (known.exp.is, known.shift.is, known.if-abs_bits-ge947912704.is))
+                (omega (known.exp.is, known.shift.is, known.if-abs_bits-le855638016.is)) in
+    let hb1 = bit_and_1_eq_mod_2 (known.sig.result / 2 ^ known.shift.result) in
+    let hle = subnormal_rounded_le_1024 known.abs_bits.result known.if-abs_bits-le855638016.is known.if-abs_bits-ge947912704.is in
+    let hhalf : known.half.result ≡ 2 ^ (known.shift.result - 1) =
+        grind only (known.half.is, sb.2) in
+    let hmag_le : (known.sig.result + known.round_bias.result) / 2 ^ known.shift.result ≤ 1024 =
+        grind only (known.exp.is, known.shift.is, known.sig.is, known.round_bias.is, hm, hsig, hhalf, hb1, hle) in
+    let hor = bit_or_sign16 (known.args.bits / 2147483648) ((known.sig.result + known.round_bias.result) / 2 ^ known.shift.result)
+                            (omega known.ranges.bits) (omega hmag_le) in
+    let h_rne = rne_div_exact (2 ^ (known.shift.result - 1)) known.sig.result sb.1 in
+    grind only (known.ranges.bits, known.abs_bits.is, known.sign.is, known.exp.is, known.shift.is,
+                known.sig.is, known.round_bias.is, h_abs, hs, hm, hsig, sb.0, hhalf, hb1, hor, hmag_le, h_rne)
+
+pub f32_to_bf16_slice_base-bf16-preserved {𝓁} : f32_to_bf16_slice_base-bf16-preserved-goal {𝓁}
+f32_to_bf16_slice_base-bf16-preserved known =
+    let hlen : length (set known.bf16.dst known.bf16.i known.float_bits_to_bf16_base-dst.result) ≡ length known.args.dst.old =
+        length-set known.bf16.dst known.bf16.i known.float_bits_to_bf16_base-dst.result ∙ known.bf16.invariant.1 in
+    let hsrc_eq : get_elem? known.args.src.now known.bf16.i ≡ Some (get_or known.args.src.now known.bf16.i 0) =
+        get_elem?-eq-get_or known.args.src.now 0 (omega (known.bf16-test.is, known.len-n.ensures.value)) in
+    (omega (known.bf16-test.is, known.len-n.ensures.value, known.i.is),
+     hlen,
+     λ j hj.
+        let c : (j ≡ known.bf16.i) ⊎ (j < known.bf16.i) = omega (hj, known.i.is) in
+        elim c [
+          inl jeq ↦
+            let hset = get_or-set_same known.bf16.dst known.bf16.i known.float_bits_to_bf16_base-dst.result 0
+                        (omega (known.requires, known.bf16.invariant.1, known.bf16-test.is, known.len-n.ensures.value)) in
+            grind only (jeq, hset, hsrc_eq, known.element-src.is, known.float_bits_to_bf16_base-dst.ensures.val)
+        | inr jlt ↦
+            let hset = get_or-set-ne known.bf16.dst known.bf16.i j known.float_bits_to_bf16_base-dst.result 0 (omega jlt) in
+            let prev = known.bf16.invariant.2 j jlt in
+            grind only (hset, prev)
+        ])
+
+pub f32_to_fp16_slice_base-fp16-preserved {𝓁} : f32_to_fp16_slice_base-fp16-preserved-goal {𝓁}
+f32_to_fp16_slice_base-fp16-preserved known =
+    let hlen : length (set known.fp16.dst known.fp16.i known.float_bits_to_fp16_base-dst.result) ≡ length known.args.dst.old =
+        length-set known.fp16.dst known.fp16.i known.float_bits_to_fp16_base-dst.result ∙ known.fp16.invariant.1 in
+    let hsrc_eq : get_elem? known.args.src.now known.fp16.i ≡ Some (get_or known.args.src.now known.fp16.i 0) =
+        get_elem?-eq-get_or known.args.src.now 0 (omega (known.fp16-test.is, known.len-n.ensures.value)) in
+    (omega (known.fp16-test.is, known.len-n.ensures.value, known.i.is),
+     hlen,
+     λ j hj.
+        let c : (j ≡ known.fp16.i) ⊎ (j < known.fp16.i) = omega (hj, known.i.is) in
+        elim c [
+          inl jeq ↦
+            let hset = get_or-set_same known.fp16.dst known.fp16.i known.float_bits_to_fp16_base-dst.result 0
+                        (omega (known.requires, known.fp16.invariant.1, known.fp16-test.is, known.len-n.ensures.value)) in
+            grind only (jeq, hset, hsrc_eq, known.element-src.is, known.float_bits_to_fp16_base-dst.ensures.val)
+        | inr jlt ↦
+            let hset = get_or-set-ne known.fp16.dst known.fp16.i j known.float_bits_to_fp16_base-dst.result 0 (omega jlt) in
+            let prev = known.fp16.invariant.2 j jlt in
+            grind only (hset, prev)
+        ])

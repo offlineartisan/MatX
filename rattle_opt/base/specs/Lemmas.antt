@@ -1,0 +1,157 @@
+-- SPDX-License-Identifier: BSD-3-Clause
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, bit_and, bit_or, cond, eqb, false, inl, inr, leb, length, ltb, not, refl, true,
+    ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌, ◌||◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
+from native.Bits use
+    bit_and-one, bit_and-two-pow, bit_or_comm, eq_of_test_bit-eq, test_bit, test_bit-bit_or,
+    test_bit-two-pow, test_bit_def, test_bit_of_lt-two-pow, two-pow-le-two-pow, two-pow-pos,
+    zero-bit_or
+from native.Nat use
+    div-add-mod, div-eq-sub-div, div-eq_of_lt, div-lt_iff_lt-mul, mod-lt, mul-add-div, mul_comm,
+    pow-add, pow-suc
+from std.Path use ap, sym, ◌∙◌
+from Rattle.dsp_core.specs.Lemmas.ScheduleAlgebra use bit_and_two_pow_sub_one
+
+-- Textbook IEEE-754 Round-to-Nearest-Even carry bit for quotient `hi`,
+-- remainder `rem` modulo `2 * half`.
+abbrev pub rne_inc : ℕ → ℕ → ℕ → ℕ
+rne_inc hi rem half = cond (ltb half rem || (eqb rem half && eqb (hi % 2) 1)) 1 0
+
+pub f32_abs_eq_mod : (b : ℕ) → bit_and b 2147483647 ≡ b % 2147483648
+f32_abs_eq_mod b = bit_and_two_pow_sub_one 31 b
+
+pub f32_mant_eq_mod : (b : ℕ) → bit_and b 8388607 ≡ b % 8388608
+f32_mant_eq_mod b = bit_and_two_pow_sub_one 23 b
+
+pub f32_sign16_eq : (b : ℕ) → b < 4294967296 → bit_and (b / 65536) 32768 ≡ (b / 2147483648) * 32768
+f32_sign16_eq b hb =
+    let h1 = bit_and-two-pow 15 (b / 65536) in
+    let h2 = test_bit_def (b / 65536) 15 in
+    grind only (hb, h1, h2)
+
+pub bit_or_pow2_add : (k m : ℕ) → m < 2 ^ k → bit_or (2 ^ k) m ≡ 2 ^ k + m
+bit_or_pow2_add k m hm =
+    eq_of_test_bit-eq (bit_or (2 ^ k) m) (2 ^ k + m) λ i.
+        let h_or = test_bit-bit_or (2 ^ k) m i in
+        let h_p = test_bit-two-pow k i in
+        let c : (i < k) ⊎ (i ≡ k) ⊎ (k < i) = omega in
+        elim c [
+          inl ilt ↦
+            let d = k - i in
+            let hk : i + d ≡ k = omega in
+            let hp : 2 ^ k ≡ 2 ^ i * 2 ^ d = ap (λ e. 2 ^ e) (sym hk) ∙ pow-add 2 i d in
+            let hd_eq : suc (d - 1) ≡ d = omega in
+            let h2d : 2 ^ d ≡ 2 ^ (d - 1) * 2 = ap (λ e. 2 ^ e) (sym hd_eq) ∙ pow-suc 2 (d - 1) in
+            let hpi_pos : 0 < 2 ^ i = two-pow-pos i in
+            let hsum : 2 ^ k + m ≡ 2 ^ i * 2 ^ d + m = ap (λ x. x + m) hp in
+            let hdiv : (2 ^ k + m) / 2 ^ i ≡ 2 ^ d + m / 2 ^ i =
+                ap (λ x. x / 2 ^ i) hsum ∙ mul-add-div hpi_pos (2 ^ d) m in
+            let ht1 = test_bit_def (2 ^ k + m) i in
+            let ht2 = test_bit_def m i in
+            grind only (ilt, h_or, h_p, h2d, hdiv, ht1, ht2)
+        | inr rest ↦
+            elim rest [
+              inl ieq ↦
+                let hpk_pos : 0 < 2 ^ k = two-pow-pos k in
+                let hk1 : 2 ^ k * 1 ≡ 2 ^ k = omega in
+                let hdiv : (2 ^ k + m) / 2 ^ k ≡ 1 + m / 2 ^ k =
+                    ap (λ x. (x + m) / 2 ^ k) (sym hk1) ∙ mul-add-div hpk_pos 1 m in
+                let hm0 : m / 2 ^ k ≡ 0 = div-eq_of_lt hm in
+                let ht1 = test_bit_def (2 ^ k + m) i in
+                grind only (ieq, h_or, h_p, hdiv, hm0, ht1)
+            | inr klt ↦
+                let hpow : 2 ^ suc k ≤ 2 ^ i = two-pow-le-two-pow (suc k) i (omega klt) in
+                let hstep : 2 ^ suc k ≡ 2 ^ k * 2 = pow-suc 2 k in
+                let hm_hi : test_bit m i ≡ false = test_bit_of_lt-two-pow k m i hm (omega klt) in
+                let hsum_lt : 2 ^ k + m < 2 ^ i = omega (hm, hpow, hstep) in
+                let hsum_hi : test_bit (2 ^ k + m) i ≡ false = test_bit_of_lt-two-pow i (2 ^ k + m) i hsum_lt omega in
+                grind only (klt, h_or, h_p, hm_hi, hsum_hi)
+            ]
+        ]
+
+pub bit_or_sign16 : (s m : ℕ) → s < 2 → m < 32768 → bit_or (s * 32768) m ≡ s * 32768 + m
+bit_or_sign16 s m hs hm =
+    let c : (s ≡ 0) ⊎ (s ≡ 1) = omega hs in
+    elim c [
+      inl s0 ↦
+        let hz = zero-bit_or m in
+        grind only (s0, hz)
+    | inr s1 ↦
+        let h1 = bit_or_pow2_add 15 m hm in
+        grind only (s1, h1)
+    ]
+
+pub bit_or_8388608 : (m : ℕ) → m < 8388608 → bit_or m 8388608 ≡ m + 8388608
+bit_or_8388608 m hm =
+    let hc = bit_or_comm m 8388608 in
+    let h1 = bit_or_pow2_add 23 m hm in
+    grind only (hc, h1)
+
+pub rne_div_exact :
+    (p x : ℕ) → 0 < p →
+    (x + (p - 1) + (x / (2 * p)) % 2) / (2 * p)
+    ≡ x / (2 * p) + rne_inc (x / (2 * p)) (x % (2 * p)) p
+rne_div_exact p x hp =
+    let d = 2 * p in
+    let hd : 0 < d = omega hp in
+    let q = x / d in
+    let r = x % d in
+    let hdm : d * q + r ≡ x = div-add-mod x d in
+    let hrl : r < d = mod-lt x hd in
+    let b = q % 2 in
+    let hb : b < 2 = omega in
+    let num = x + (p - 1) + b in
+    let rem_adj = r + (p - 1) + b in
+    let hnum : num ≡ d * q + rem_adj = omega hdm in
+    let hsplit : num / d ≡ q + rem_adj / d =
+        ap (λ v. v / d) hnum ∙ mul-add-div hd q rem_adj in
+    let c : (rem_adj < d) ⊎ (d ≤ rem_adj) = omega in
+    elim c [
+      inl lt_d ↦
+        let h0 : rem_adj / d ≡ 0 = div-eq_of_lt lt_d in
+        grind only (hp, hrl, hb, hsplit, h0, lt_d)
+    | inr ge_d ↦
+        let h1_lt : rem_adj - d < d = omega (hp, hrl, hb, ge_d) in
+        let hstep : rem_adj / d ≡ (rem_adj - d) / d + 1 = div-eq-sub-div hd ge_d in
+        let hsub0 : (rem_adj - d) / d ≡ 0 = div-eq_of_lt h1_lt in
+        grind only (hp, hrl, hb, hsplit, hstep, hsub0, ge_d)
+    ]
+
+pub subnormal_shift_bounds :
+    (s : ℕ) → 14 ≤ s → s ≤ 24 →
+    (2 ^ s ≡ 2 * 2 ^ (s - 1)) × (0 < 2 ^ (s - 1)) × (2 ^ (s - 1) ≤ 8388608) × (16384 ≤ 2 ^ s)
+subnormal_shift_bounds s hlo hhi =
+    let hs : suc (s - 1) ≡ s = omega hlo in
+    let h1 : 2 ^ s ≡ 2 * 2 ^ (s - 1) =
+        ap (λ e. 2 ^ e) (sym hs) ∙ pow-suc 2 (s - 1) ∙ mul_comm (2 ^ (s - 1)) 2 in
+    let h2 : 0 < 2 ^ (s - 1) = two-pow-pos (s - 1) in
+    let h3 : 2 ^ (s - 1) ≤ 8388608 = two-pow-le-two-pow (s - 1) 23 (omega (hlo, hhi)) in
+    let h4 : 16384 ≤ 2 ^ s = two-pow-le-two-pow 14 s hlo in
+    (h1, h2, h3, h4)
+
+pub subnormal_rounded_le_1024 :
+    (abs_bits : ℕ) → 855638016 < abs_bits → abs_bits < 947912704 →
+    let exp = abs_bits / 8388608 in
+    let s = 126 - exp in
+    let sig = (abs_bits % 8388608) + 8388608 in
+    let half = 2 ^ (s - 1) in
+    (sig + (half - 1) + (sig / 2 ^ s) % 2) / 2 ^ s ≤ 1024
+subnormal_rounded_le_1024 abs_bits hlo hhi =
+    let exp = abs_bits / 8388608 in
+    let s = 126 - exp in
+    let sig = (abs_bits % 8388608) + 8388608 in
+    let half = 2 ^ (s - 1) in
+    let sb = subnormal_shift_bounds s (omega (hlo, hhi)) (omega (hlo, hhi)) in
+    let hpow : 2 ^ s ≡ 2 * half = sb.0 in
+    let hhalf_le : half ≤ 8388608 = sb.2 in
+    let hds_ge : 16384 ≤ 2 ^ s = sb.3 in
+    let hd_pos : 0 < 2 ^ s = omega hds_ge in
+    let hnum_lt : sig + (half - 1) + (sig / 2 ^ s) % 2 < 1025 * 2 ^ s =
+        let hsig_lt : sig < 16777216 = omega in
+        let h2 : 1024 * 16384 ≤ 1024 * 2 ^ s = omega hds_ge in
+        omega (hsig_lt, hhalf_le, hpow, hds_ge, h2) in
+    let hlt : (sig + (half - 1) + (sig / 2 ^ s) % 2) / 2 ^ s < 1025 =
+        let hdiv = div-lt_iff_lt-mul hd_pos in
+        hdiv.1 hnum_lt in
+    omega hlt

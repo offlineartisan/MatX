@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: BSD-3-Clause
+#![targets("x86_64-linux")]
+#![total]
+
+//! C ABI bridge exporting proved `matx_base` and `matx_opt` IEEE-754 float32 -> fp16/bf16 kernels.
+
+use matx_base::{
+    f32_to_bf16_slice_base, f32_to_fp16_slice_base, float_bits_to_bf16_base,
+    float_bits_to_fp16_base,
+};
+use matx_opt::{
+    f32_to_bf16_slice_opt, f32_to_fp16_slice_opt, float_bits_to_bf16_opt, float_bits_to_fp16_opt,
+};
+
+#[unsafe(no_mangle)]
+pub extern "C" fn matx_rattle_float_bits_to_bf16_base(bits: u32) -> u16 {
+    float_bits_to_bf16_base(bits)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn matx_rattle_float_bits_to_bf16_opt(bits: u32) -> u16 {
+    float_bits_to_bf16_opt(bits)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn matx_rattle_float_bits_to_fp16_base(bits: u32) -> u16 {
+    float_bits_to_fp16_base(bits)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn matx_rattle_float_bits_to_fp16_opt(bits: u32) -> u16 {
+    float_bits_to_fp16_opt(bits)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn matx_rattle_f32_to_bf16_slice_base(src: &[u32], dst: &mut [u16])
+    requires { length src.now ≤ length dst.old }
+{
+    f32_to_bf16_slice_base(src, dst);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn matx_rattle_f32_to_bf16_slice_opt(src: &[u32], dst: &mut [u16])
+    requires { length src.now ≤ length dst.old }
+{
+    f32_to_bf16_slice_opt(src, dst);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn matx_rattle_f32_to_fp16_slice_base(src: &[u32], dst: &mut [u16])
+    requires { length src.now ≤ length dst.old }
+{
+    f32_to_fp16_slice_base(src, dst);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn matx_rattle_f32_to_fp16_slice_opt(src: &[u32], dst: &mut [u16])
+    requires { length src.now ≤ length dst.old }
+{
+    f32_to_fp16_slice_opt(src, dst);
+}

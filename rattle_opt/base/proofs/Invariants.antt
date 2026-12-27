@@ -1,0 +1,26 @@
+-- SPDX-License-Identifier: BSD-3-Clause
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.matx_base.crate.given use f32_to_bf16_slice_base-given, f32_to_fp16_slice_base-given
+from Rattle.matx_base.specs use f32_to_bf16_spec, f32_to_fp16_spec
+from RattleGenerated.Prelude use length, ℕ, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+from native.List use get_or
+
+abbrev pub f32_to_bf16_slice_base {𝓁} : f32_to_bf16_slice_base-given {𝓁, _}
+f32_to_bf16_slice_base = record {
+  bf16 = λ now.
+    (now.i ≤ length now.src.now)
+    × (length now.dst.old ≡ length now.args.dst.old)
+    × ((j : ℕ) → j < now.i → get_or now.dst.old j 0 ≡ f32_to_bf16_spec (get_or now.src.now j 0));
+  bf16-measure = λ now. length now.src - now.i;
+}
+
+abbrev pub f32_to_fp16_slice_base {𝓁} : f32_to_fp16_slice_base-given {𝓁, _}
+f32_to_fp16_slice_base = record {
+  fp16 = λ now.
+    (now.i ≤ length now.src.now)
+    × (length now.dst.old ≡ length now.args.dst.old)
+    × ((j : ℕ) → j < now.i → get_or now.dst.old j 0 ≡ f32_to_fp16_spec (get_or now.src.now j 0));
+  fp16-measure = λ now. length now.src - now.i;
+}

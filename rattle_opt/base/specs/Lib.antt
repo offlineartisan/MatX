@@ -1,0 +1,108 @@
+-- SPDX-License-Identifier: BSD-3-Clause
+pub mod Lemmas
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, bit_and, bit_or, cond, eqb, false, leb, length, ltb, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌,
+    ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌, ◌||◌, ◌≡◌, ◌≤◌, ◌≥◌
+pub from Rattle.matx_base.specs.Lemmas use rne_inc
+
+abbrev pub F32_ABS_MASK : ℕ
+F32_ABS_MASK = 2147483647
+
+abbrev pub F32_SIGN_DIV : ℕ
+F32_SIGN_DIV = 2147483648
+
+abbrev pub F32_INF_BITS : ℕ
+F32_INF_BITS = 2139095040
+
+abbrev pub FP16_OVERFLOW_BITS : ℕ
+FP16_OVERFLOW_BITS = 1199566848
+
+abbrev pub FP16_NORM_MIN_BITS : ℕ
+FP16_NORM_MIN_BITS = 947912704
+
+abbrev pub FP16_EXP_BIAS_DIFF : ℕ
+FP16_EXP_BIAS_DIFF = 939524096
+
+abbrev pub FP16_NORM_SPAN : ℕ
+FP16_NORM_SPAN = 251654144
+
+abbrev pub FP16_UNDERFLOW_BITS : ℕ
+FP16_UNDERFLOW_BITS = 855638016
+
+abbrev pub FP16_CANON_NAN : ℕ
+FP16_CANON_NAN = 32767
+
+abbrev pub BF16_CANON_NAN : ℕ
+BF16_CANON_NAN = 32767
+
+abbrev pub FP16_INF_BITS : ℕ
+FP16_INF_BITS = 31744
+
+abbrev pub BF16_INF_BITS : ℕ
+BF16_INF_BITS = 32640
+
+abbrev pub f32_abs_bits : ℕ → ℕ
+f32_abs_bits b = bit_and b F32_ABS_MASK
+
+abbrev pub f32_sign16 : ℕ → ℕ
+f32_sign16 b = bit_and (b / 65536) 32768
+
+abbrev pub f32_is_nan : ℕ → Bool
+f32_is_nan b = ltb F32_INF_BITS (f32_abs_bits b)
+
+abbrev pub f32_to_bf16_spec : ℕ → ℕ
+f32_to_bf16_spec b =
+    cond (f32_is_nan b)
+        BF16_CANON_NAN
+        ((b + 32767 + bit_and (b / 65536) 1) / 65536)
+
+abbrev pub bf16_rne_law : ℕ → ℕ → Type 0
+bf16_rne_law b r =
+    let mag = b % F32_SIGN_DIV in
+    let hi = mag / 65536 in
+    let lo = mag % 65536 in
+    r % 32768 ≡ hi + rne_inc hi lo 32768
+
+abbrev pub fp16_subnormal_mag : ℕ → ℕ
+fp16_subnormal_mag abs_bits =
+    let exp = abs_bits / 8388608 in
+    let shift = 126 - exp in
+    let sig = bit_or (bit_and abs_bits 8388607) 8388608 in
+    let half = 2 ^ (shift - 1) in
+    let round_bias = (half - 1) + bit_and (sig / 2 ^ shift) 1 in
+    (sig + round_bias) / 2 ^ shift
+
+abbrev pub f32_to_fp16_spec : ℕ → ℕ
+f32_to_fp16_spec b =
+    let sign = f32_sign16 b in
+    let abs_bits = f32_abs_bits b in
+    cond (ltb F32_INF_BITS abs_bits)
+        FP16_CANON_NAN
+        (cond (leb FP16_OVERFLOW_BITS abs_bits)
+            (bit_or sign FP16_INF_BITS)
+            (cond (leb FP16_NORM_MIN_BITS abs_bits)
+                (let u = abs_bits - FP16_EXP_BIAS_DIFF in
+                 let round_bias = 4095 + bit_and (u / 8192) 1 in
+                 bit_or sign ((u + round_bias) / 8192))
+                (cond (leb abs_bits FP16_UNDERFLOW_BITS)
+                    sign
+                    (bit_or sign (fp16_subnormal_mag abs_bits)))))
+
+abbrev pub fp16_normal_rne_law : ℕ → ℕ → Type 0
+fp16_normal_rne_law b r =
+    let u = (b % F32_SIGN_DIV) - FP16_EXP_BIAS_DIFF in
+    let hi = u / 8192 in
+    let lo = u % 8192 in
+    r % 32768 ≡ hi + rne_inc hi lo 4096
+
+abbrev pub fp16_subnormal_rne_law : ℕ → ℕ → Type 0
+fp16_subnormal_rne_law b r =
+    let abs_bits = b % F32_SIGN_DIV in
+    let shift = 126 - abs_bits / 8388608 in
+    let sig = (abs_bits % 8388608) + 8388608 in
+    let hi = sig / 2 ^ shift in
+    let lo = sig % 2 ^ shift in
+    let half = 2 ^ (shift - 1) in
+    r % 32768 ≡ hi + rne_inc hi lo half

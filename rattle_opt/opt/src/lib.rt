@@ -1,0 +1,195 @@
+// SPDX-License-Identifier: BSD-3-Clause
+#![targets("x86_64-linux")]
+#![total]
+
+//! Roofline-optimized proved scalar and 8-lane AVX2 SIMD kernels for `NVIDIA/MatX`
+//! (`include/matx/core/half.h`):
+//! - Branchless `float_bits_to_bf16_opt` (matches native C++ backport)
+//! - Single-range-check wrapping-subtraction `float_bits_to_fp16_opt` (matches native C++ backport)
+//! - 8-lane `u32x8 -> u16x8` AVX2 SIMD batch kernels `f32_to_bf16_slice_opt` and
+//!   `f32_to_fp16_slice_opt`, proved bit-for-bit equal to `matx_base` specs over all `u32` inputs.
+
+use core::simd::prelude::*;
+use dsp_core::load_u32x8;
+
+ghost { from native.List use get_or };
+
+/// Branchless scalar IEEE-754 binary32-bits -> BF16-bits conversion (matches C++ backport).
+#[inline(always)]
+pub fn float_bits_to_bf16_opt(bits: u32) -> u16
+    ensures val { result ≡ specs.f32_to_bf16_spec bits }
+{
+    let rounding_bias: u32 = 0x0000_7fffu32 + ((bits >> 16) & 1u32);
+    let rounded: u16 = (bits.wrapping_add(rounding_bias) >> 16) as u16;
+    if (bits & 0x7fff_ffffu32) > 0x7f80_0000u32 {
+        0x7fffu16
+    } else {
+        rounded
+    }
+}
+
+/// Single-range-check scalar IEEE-754 binary32-bits -> FP16-bits conversion (matches C++ backport).
+#[inline(always)]
+pub fn float_bits_to_fp16_opt(bits: u32) -> u16
+    ensures val { result ≡ specs.f32_to_fp16_spec bits }
+{
+    let sign: u32 = (bits >> 16) & 0x8000u32;
+    let abs_bits: u32 = bits & 0x7fff_ffffu32;
+
+    // Fast path: single unsigned range check for all finite floats converting to normal FP16
+    // (0x38800000 <= abs_bits < 0x477ff000).
+    if abs_bits.wrapping_sub(0x3880_0000u32) < 0x0eff_f000u32 {
+        let u: u32 = abs_bits - 0x3800_0000u32;
+        let round_bias: u32 = 0x0fffu32 + ((u >> 13) & 1u32);
+        return (sign | ((u + round_bias) >> 13)) as u16;
+    }
+    if abs_bits >= 0x477f_f000u32 {
+        if abs_bits > 0x7f80_0000u32 {
+            return 0x7fffu16;
+        }
+        return (sign | 0x7c00u32) as u16;
+    }
+    if abs_bits <= 0x3300_0000u32 {
+        return sign as u16;
+    }
+    let exp: u32 = abs_bits >> 23;
+    let shift: u32 = 126u32 - exp;
+    let sig: u32 = (abs_bits & 0x007f_ffffu32) | 0x0080_0000u32;
+    let half: u32 = 1u32 << (shift - 1u32);
+    let round_bias: u32 = (half - 1u32) + ((sig >> shift) & 1u32);
+    (sign | ((sig + round_bias) >> shift)) as u16
+}
+
+/// Safe 8-lane `u16x8` store helper.
+#[inline(always)]
+fn store_u16x8(dst: &mut [u16], off: usize, v: u16x8)
+    requires { off + 8 ≤ length dst.old }
+    ensures len { length dst.new ≡ length dst.old }
+    ensures inside { (l : ℕ) → l < 8 → get_or dst.new (off + l) 0 ≡ get_or v l 0 }
+    ensures before { (k : ℕ) → k < off → get_or dst.new k 0 ≡ get_or dst.old k 0 }
+    ensures after { (k : ℕ) → off + 8 ≤ k → get_or dst.new k 0 ≡ get_or dst.old k 0 }
+{
+    v.copy_to_slice(&mut dst[off..off + 8]);
+}
+
+/// 8-lane branchless AVX2 SIMD kernel: binary32 bits -> BF16 bits.
+#[inline(always)]
+fn bf16_vec8(v: u32x8) -> u16x8
+    ensures lanes { (l : ℕ) → l < 8 → get_or result l 0 ≡ specs.f32_to_bf16_spec (get_or v l 0) }
+{
+    let abs_v = v & u32x8::splat(0x7fff_ffffu32);
+    let is_nan = abs_v.simd_gt(u32x8::splat(0x7f80_0000u32));
+    let lsb = (v >> u32x8::splat(16u32)) & u32x8::splat(1u32);
+    let bias = u32x8::splat(0x0000_7fffu32) + lsb;
+    let rounded = (v + bias) >> u32x8::splat(16u32);
+    let out32 = is_nan.select(u32x8::splat(0x7fffu32), rounded);
+    out32.cast::<u16>()
+}
+
+/// 8-lane AVX2 SIMD fast-path kernel for normal-range FP16 conversion.
+#[inline(always)]
+fn fp16_normal_vec8(v: u32x8) -> u16x8
+    requires {
+        (l : ℕ) → l < 8 →
+            (specs.FP16_NORM_MIN_BITS ≤ bit_and (get_or v l 0) specs.F32_ABS_MASK)
+            × (bit_and (get_or v l 0) specs.F32_ABS_MASK < specs.FP16_OVERFLOW_BITS)
+    }
+    ensures lanes { (l : ℕ) → l < 8 → get_or result l 0 ≡ specs.f32_to_fp16_spec (get_or v l 0) }
+{
+    let sign = (v >> u32x8::splat(16u32)) & u32x8::splat(0x8000u32);
+    let abs_v = v & u32x8::splat(0x7fff_ffffu32);
+    let u = abs_v - u32x8::splat(0x3800_0000u32);
+    let bias = u32x8::splat(0x0fffu32) + ((u >> u32x8::splat(13u32)) & u32x8::splat(1u32));
+    let mag = (u + bias) >> u32x8::splat(13u32);
+    (sign | mag).cast::<u16>()
+}
+
+/// 8-lane AVX2 SIMD batch slice conversion: binary32 bits -> BF16 bits.
+#[inline(never)]
+pub fn f32_to_bf16_slice_opt(src: &[u32], dst: &mut [u16])
+    requires { length src.now ≤ length dst.old }
+    ensures same_len { length dst.new ≡ length dst.old }
+    ensures elems {
+        (i : ℕ) → i < length src.now →
+            get_or dst.new i 0 ≡ specs.f32_to_bf16_spec (get_or src.now i 0)
+    }
+{
+    let n = src.len();
+    let mut i: usize = 0;
+    'vec_bf16: while i + 8 <= n {
+        let v = load_u32x8(src, i);
+        let out = bf16_vec8(v);
+        store_u16x8(dst, i, out);
+        i += 8;
+    }
+    'tail_bf16: while i < n {
+        dst[i] = float_bits_to_bf16_opt(src[i]);
+        i += 1;
+    }
+}
+
+/// 8-lane AVX2 SIMD fast-path batch slice conversion: binary32 bits -> FP16 bits.
+#[inline(never)]
+pub fn f32_to_fp16_slice_opt(src: &[u32], dst: &mut [u16])
+    requires { length src.now ≤ length dst.old }
+    ensures same_len { length dst.new ≡ length dst.old }
+    ensures elems {
+        (i : ℕ) → i < length src.now →
+            get_or dst.new i 0 ≡ specs.f32_to_fp16_spec (get_or src.now i 0)
+    }
+{
+    let n = src.len();
+    let mut i: usize = 0;
+    'vec_fp16: while i + 8 <= n {
+        let v = load_u32x8(src, i);
+        let abs_v = v & u32x8::splat(0x7fff_ffffu32);
+        let norm_off = abs_v - u32x8::splat(0x3880_0000u32);
+        let all_norm = norm_off.simd_lt(u32x8::splat(0x0eff_f000u32));
+        if all_norm.all() {
+            let out = fp16_normal_vec8(v);
+            store_u16x8(dst, i, out);
+            i += 8;
+        } else {
+            let mut k: usize = 0;
+            'scalar8: while k < 8 {
+                dst[i + k] = float_bits_to_fp16_opt(src[i + k]);
+                k += 1;
+            }
+            i += 8;
+        }
+    }
+    'tail_fp16: while i < n {
+        dst[i] = float_bits_to_fp16_opt(src[i]);
+        i += 1;
+    }
+}
+
+#[test]
+fn test_opt_matches_base() {
+    let cases: [u32; 16] = [
+        0x7fff_ffffu32, 0xffff_ffffu32, 0x7f80_0001u32, 0xff80_0001u32,
+        0x7f80_0000u32, 0xff80_0000u32, 0x0000_0000u32, 0x8000_0000u32,
+        0x3f80_0000u32, 0x3f80_1800u32, 0x4049_0fdbu32, 0xbf80_0000u32,
+        0x477f_f000u32, 0x477f_efffu32, 0x3300_0001u32, 0x387f_e000u32,
+    ];
+    let mut b_bf16 = [0u16; 16];
+    let mut o_bf16 = [0u16; 16];
+    let mut b_fp16 = [0u16; 16];
+    let mut o_fp16 = [0u16; 16];
+    matx_base::f32_to_bf16_slice_base(&cases, &mut b_bf16);
+    f32_to_bf16_slice_opt(&cases, &mut o_bf16);
+    matx_base::f32_to_fp16_slice_base(&cases, &mut b_fp16);
+    f32_to_fp16_slice_opt(&cases, &mut o_fp16);
+    assert_eq!(b_bf16[0], o_bf16[0]);
+    assert_eq!(b_bf16[1], o_bf16[1]);
+    assert_eq!(b_bf16[2], o_bf16[2]);
+    assert_eq!(b_bf16[8], o_bf16[8]);
+    assert_eq!(b_bf16[12], o_bf16[12]);
+    assert_eq!(b_bf16[15], o_bf16[15]);
+    assert_eq!(b_fp16[0], o_fp16[0]);
+    assert_eq!(b_fp16[2], o_fp16[2]);
+    assert_eq!(b_fp16[9], o_fp16[9]);
+    assert_eq!(b_fp16[12], o_fp16[12]);
+    assert_eq!(b_fp16[14], o_fp16[14]);
+    assert_eq!(b_fp16[15], o_fp16[15]);
+}

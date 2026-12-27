@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: BSD-3-Clause
+#![targets("x86_64-linux")]
+#![total]
+
+//! Faithful Regime A reference kernels for `NVIDIA/MatX` (`include/matx/core/half.h`):
+//! bit-level IEEE-754 binary32 (`u32`) to FP16 (`u16`) and BF16 (`u16`) conversion.
+//! Every function is `#![total]`, `proved = True`, 0 axioms, 0 `unsafe`, proving
+//! exact IEEE-754 round-to-nearest-even, NaN preservation, sign preservation,
+//! infinity preservation, and underflow/subnormal rounding over all `u32` inputs.
+
+ghost { from native.List use get_or };
+
+/// Scalar reference IEEE-754 binary32-bits -> BF16-bits conversion (RNE + canonical NaN `0x7fff`).
+#[inline(always)]
+pub fn float_bits_to_bf16_base(bits: u32) -> u16
+    ensures val { result ≡ specs.f32_to_bf16_spec bits }
+    ensures nan_preserved {
+        specs.F32_INF_BITS < bit_and bits specs.F32_ABS_MASK → result ≡ specs.BF16_CANON_NAN
+    }
+    ensures sign_preserved {
+        bit_and bits specs.F32_ABS_MASK ≤ specs.F32_INF_BITS →
+            result / 32768 ≡ bits / specs.F32_SIGN_DIV
+    }
+    ensures inf_preserved {
+        bit_and bits specs.F32_ABS_MASK ≡ specs.F32_INF_BITS →
+            result ≡ (bits / specs.F32_SIGN_DIV) * 32768 + specs.BF16_INF_BITS
+    }
+    ensures rne_exact {
+        bit_and bits specs.F32_ABS_MASK < specs.F32_INF_BITS →
+            specs.bf16_rne_law bits result
+    }
+{
+    let abs_bits: u32 = bits & 0x7fff_ffffu32;
+    if abs_bits > 0x7f80_0000u32 {
+        return 0x7fffu16;
+    }
+    let rounding_bias: u32 = 0x0000_7fffu32 + ((bits >> 16) & 1u32);
+    ((bits + rounding_bias) >> 16) as u16
+}
+
+/// Scalar reference IEEE-754 binary32-bits -> FP16-bits conversion (RNE + canonical NaN `0x7fff`).
+#[inline(always)]
+pub fn float_bits_to_fp16_base(bits: u32) -> u16
+    ensures val { result ≡ specs.f32_to_fp16_spec bits }
+    ensures nan_preserved {
+        specs.F32_INF_BITS < bit_and bits specs.F32_ABS_MASK → result ≡ specs.FP16_CANON_NAN
+    }
+    ensures sign_preserved {
+        bit_and bits specs.F32_ABS_MASK ≤ specs.F32_INF_BITS →
+            result / 32768 ≡ bits / specs.F32_SIGN_DIV
+    }
+    ensures inf_preserved {
+        bit_and bits specs.F32_ABS_MASK ≡ specs.F32_INF_BITS →
+            result ≡ (bits / specs.F32_SIGN_DIV) * 32768 + specs.FP16_INF_BITS
+    }
+    ensures zero_preserved {
+        bit_and bits specs.F32_ABS_MASK ≤ specs.FP16_UNDERFLOW_BITS →
+            result ≡ (bits / specs.F32_SIGN_DIV) * 32768
+    }
+    ensures normal_rne_exact {
+        (specs.FP16_NORM_MIN_BITS ≤ bit_and bits specs.F32_ABS_MASK)
+        × (bit_and bits specs.F32_ABS_MASK < specs.FP16_OVERFLOW_BITS) →
+            specs.fp16_normal_rne_law bits result
+    }
+    ensures subnormal_rne_exact {
+        (specs.FP16_UNDERFLOW_BITS < bit_and bits specs.F32_ABS_MASK)
+        × (bit_and bits specs.F32_ABS_MASK < specs.FP16_NORM_MIN_BITS) →
+            specs.fp16_subnormal_rne_law bits result
+    }
+{
+    let sign: u32 = (bits >> 16) & 0x8000u32;
+    let abs_bits: u32 = bits & 0x7fff_ffffu32;
+
+    if abs_bits > 0x7f80_0000u32 {
+        return 0x7fffu16;
+    }
+    if abs_bits >= 0x477f_f000u32 {
+        return (sign | 0x7c00u32) as u16;
+    }
+    if abs_bits >= 0x3880_0000u32 {
+        let u: u32 = abs_bits - 0x3800_0000u32;
+        let round_bias: u32 = 0x0fffu32 + ((u >> 13) & 1u32);
+        return (sign | ((u + round_bias) >> 13)) as u16;
+    }
+    if abs_bits <= 0x3300_0000u32 {
+        return sign as u16;
+    }
+    let exp: u32 = abs_bits >> 23;
+    let shift: u32 = 126u32 - exp;
+    let sig: u32 = (abs_bits & 0x007f_ffffu32) | 0x0080_0000u32;
+    let half: u32 = 1u32 << (shift - 1u32);
+    let round_bias: u32 = (half - 1u32) + ((sig >> shift) & 1u32);
+    (sign | ((sig + round_bias) >> shift)) as u16
+}
+
+/// Scalar batch slice conversion: binary32 bits -> BF16 bits.
+pub fn f32_to_bf16_slice_base(src: &[u32], dst: &mut [u16])
+    requires { length src.now ≤ length dst.old }
+    ensures same_len { length dst.new ≡ length dst.old }
+    ensures elems {
+        (i : ℕ) → i < length src.now →
+            get_or dst.new i 0 ≡ specs.f32_to_bf16_spec (get_or src.now i 0)
+    }
+{
+    let n = src.len();
+    let mut i: usize = 0;
+    'bf16: while i < n {
+        dst[i] = float_bits_to_bf16_base(src[i]);
+        i += 1;
+    }
+}
+
+/// Scalar batch slice conversion: binary32 bits -> FP16 bits.
+pub fn f32_to_fp16_slice_base(src: &[u32], dst: &mut [u16])
+    requires { length src.now ≤ length dst.old }
+    ensures same_len { length dst.new ≡ length dst.old }
+    ensures elems {
+        (i : ℕ) → i < length src.now →
+            get_or dst.new i 0 ≡ specs.f32_to_fp16_spec (get_or src.now i 0)
+    }
+{
+    let n = src.len();
+    let mut i: usize = 0;
+    'fp16: while i < n {
+        dst[i] = float_bits_to_fp16_base(src[i]);
+        i += 1;
+    }
+}
+
+#[test]
+fn test_base_edge_cases() {
+    // NaN corruption regressions (previously broken in MatX half.h)
+    assert_eq!(float_bits_to_bf16_base(0x7fff_ffffu32), 0x7fffu16);
+    assert_eq!(float_bits_to_bf16_base(0xffff_ffffu32), 0x7fffu16);
+    assert_eq!(float_bits_to_bf16_base(0x7f80_0001u32), 0x7fffu16);
+    assert_eq!(float_bits_to_bf16_base(0xff80_0001u32), 0x7fffu16);
+    assert_eq!(float_bits_to_fp16_base(0x7f80_0001u32), 0x7fffu16);
+    assert_eq!(float_bits_to_fp16_base(0xff80_0001u32), 0x7fffu16);
+    // Inf & Zero
+    assert_eq!(float_bits_to_bf16_base(0x7f80_0000u32), 0x7f80u16);
+    assert_eq!(float_bits_to_bf16_base(0xff80_0000u32), 0xff80u16);
+    assert_eq!(float_bits_to_fp16_base(0x7f80_0000u32), 0x7c00u16);
+    assert_eq!(float_bits_to_fp16_base(0xff80_0000u32), 0xfc00u16);
+    assert_eq!(float_bits_to_fp16_base(0x0000_0000u32), 0x0000u16);
+    assert_eq!(float_bits_to_fp16_base(0x8000_0000u32), 0x8000u16);
+    // RNE boundaries
+    assert_eq!(float_bits_to_fp16_base(0x477f_f000u32), 0x7c00u16); // 65520 -> +Inf
+    assert_eq!(float_bits_to_fp16_base(0x477f_efffu32), 0x7bffu16); // max finite
+    assert_eq!(float_bits_to_fp16_base(0x3300_0000u32), 0x0000u16); // 2^-25 tie to even 0
+    assert_eq!(float_bits_to_fp16_base(0x3300_0001u32), 0x0001u16); // >2^-25 rounds to denorm_min
+    assert_eq!(float_bits_to_fp16_base(0x387f_e000u32), 0x0400u16); // subnormal tie to min normal
+    assert_eq!(float_bits_to_fp16_base(0x3f80_1800u32), 0x3c01u16); // 1.0 + 0.75 ulp -> 1 + 1 ulp
+}
